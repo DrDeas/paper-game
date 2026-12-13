@@ -88,27 +88,43 @@ for (const shape of Object.keys(SHAPES)) {
   console.log(`win: ${win.name} conquered the planet at t=${t.toFixed(0)}s -> 100.0%`);
 }
 
-// arena wall: a walker pushed at the rim stays inside, keeps moving (slides) and reaches rim cells
+// arena wall: a walker pushed at the rim glides round it smoothly -- no bouncing, no slowing, no escape
 {
   const w = new World('arena');
-  const o = { pos: [0, 0, 0], h: [1, 0, 0], n: [0, 0, 1], tri: 0, near: 0 };
-  w.place(o, 0);
-  o.h = [1, 0, 0];
-  const rim = new Set(w.border), touched = new Set();
-  let travelled = 0, slid = 0;
-  for (let i = 0; i < 6000; i++) {
-    const before = o.pos.slice();
-    o.wall = false;
-    w.turn(o, Math.max(-0.09, Math.min(0.09, w.angleTo(o, [o.pos[0], o.pos[1], 0])))); // always steer outward
-    w.move(o, 0.28 / 60);
-    if (o.wall) slid++;
-    if (!Number.isFinite(o.pos[0] + o.pos[1]) || Math.hypot(o.pos[0], o.pos[1]) > w.extent + 1e-3) throw new Error('walker escaped the arena');
-    travelled += Math.hypot(o.pos[0] - before[0], o.pos[1] - before[1]);
-    if (rim.has(o.near)) touched.add(o.near);
+  const R = w.extent - w.cellLen * 1.3, step = 0.28 / 60;
+  for (const approach of [0, 0.5, 1.2]) { // head-on, angled, glancing
+    const o = { pos: [0, 0, 0], h: [1, 0, 0], n: [0, 0, 1], tri: 0, near: 0 };
+    w.place(o, w.locate(0, 0, 0, 0)); // start in the middle of the board
+    o.h = [Math.cos(approach), Math.sin(approach), 0];
+    let onWall = 0, maxTurn = 0, minR = 9, maxR = 0, travelled = 0, reversals = 0, lastOut = 0, lastA = null, swept = 0;
+    for (let i = 0; i < 9000; i++) {
+      const before = o.pos.slice(), h0 = o.h.slice(), r0 = Math.hypot(o.pos[0], o.pos[1]);
+      const want = [o.pos[0] * 0.5 + o.h[0], o.pos[1] * 0.5 + o.h[1], 0]; // keep steering outward and forward, like a player leaning on the wall
+      w.turn(o, Math.max(-0.09, Math.min(0.09, w.angleTo(o, want))));
+      w.hugWall(o, want);
+      w.move(o, step);
+      const r = Math.hypot(o.pos[0], o.pos[1]);
+      if (!Number.isFinite(r) || r > w.extent) throw new Error('walker escaped the arena');
+      travelled += Math.hypot(o.pos[0] - before[0], o.pos[1] - before[1]);
+      if (r0 > R - w.cellLen * 0.25) { // settled on the wall: measure how steady the ride is
+        onWall++;
+        maxTurn = Math.max(maxTurn, Math.acos(Math.min(1, h0[0] * o.h[0] + h0[1] * o.h[1])));
+        minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+        const out = r - r0;
+        if (Math.abs(out) > w.cellLen * 0.02 && Math.sign(out) !== Math.sign(lastOut) && lastOut) reversals++;
+        if (Math.abs(out) > w.cellLen * 0.02) lastOut = out;
+        const a = Math.atan2(o.pos[1], o.pos[0]);
+        if (lastA !== null) swept += ((a - lastA + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        lastA = a;
+      }
+    }
+    const wobble = (maxR - minR) / w.cellLen;
+    if (onWall < 5000) throw new Error(`walker did not stay on the wall (approach ${approach})`);
+    if (wobble > 0.3) throw new Error(`walker bounces on the wall: wobbles ${wobble.toFixed(2)} cells (approach ${approach})`);
+    if (maxTurn > 0.05) throw new Error(`walker is jerked on the wall: ${(maxTurn * 57.3).toFixed(1)} degrees in one step (approach ${approach})`);
+    if (travelled < 9000 * step * 0.98) throw new Error('walker lost speed on the wall');
+    console.log(`wall glide (approach ${approach}): ${(Math.abs(swept) / (Math.PI * 2)).toFixed(1)} laps, wobble ${wobble.toFixed(3)} cells, sharpest turn ${(maxTurn * 57.3).toFixed(2)} deg/step, ${reversals} in-out reversals, speed kept ${(travelled / (9000 * step) * 100).toFixed(0)}%`);
   }
-  if (!slid || touched.size < 5) throw new Error('walker never reached the wall');
-  if (travelled < 6000 * (0.28 / 60) * 0.5) throw new Error('walker got stuck on the wall');
-  console.log(`wall: slid on ${slid} of 6000 steps, stayed inside, visited ${touched.size} rim cells, kept ${(travelled / (6000 * 0.28 / 60) * 100).toFixed(0)}% of its speed`);
 }
 
 // arena: a loop that runs out to the wall, along it, and back home claims the land right up to the rim
@@ -142,4 +158,27 @@ for (const shape of Object.keys(SHAPES)) {
   for (const c of w.border) if (g.owner[c] === p.id) rimOwned++;
   if (rimOwned < 30) throw new Error(`arena: loop against the wall captured only ${rimOwned} rim cells`);
   console.log(`wall capture: out, along the wall and home in ${(steps / 60).toFixed(0)}s -> ${g.pct({ count: before }).toFixed(1)}% to ${g.pct(p).toFixed(1)}%, owning ${rimOwned} cells on the rim`);
+}
+
+// arena: a player running straight at the wall can set off round it in EITHER direction by
+// steering that way as they arrive. (Doubling back along a line you have just drawn still
+// crosses it, as anywhere else.)
+for (const dir of [1, -1]) {
+  const w = new World('arena');
+  const g = new Game(w, () => 0.37); // same start both times
+  for (const q of g.players) if (q && q.isBot) q.respawnAt = 1e9;
+  const p = g.join('Tester');
+  const ang = () => Math.atan2(p.pos[1], p.pos[0]);
+  // run straight at the wall and only pick a direction in the last couple of cells
+  for (let i = 0; i < 60 * 30 && Math.hypot(p.pos[0], p.pos[1]) < w.extent - w.cellLen * 3; i++) { p.want = [p.pos[0], p.pos[1], 0]; g.step(1 / 60); }
+  let total = 0, last = ang();
+  for (let i = 0; i < 60 * 4 && p.alive; i++) {
+    const a = ang() + dir * 0.6;
+    p.want = [Math.cos(a) * 3 - p.pos[0], Math.sin(a) * 3 - p.pos[1], 0]; // "go that way along the wall"
+    g.step(1 / 60);
+    total += ((ang() - last + Math.PI * 3) % (Math.PI * 2)) - Math.PI; last = ang();
+  }
+  if (!p.alive) throw new Error('arena: setting off along the wall killed the player');
+  if (total * dir < 0.3) throw new Error(`arena: asked to go ${dir > 0 ? 'anticlockwise' : 'clockwise'} round the wall but went ${total.toFixed(2)} rad`);
+  console.log(`wall direction: asked for ${dir > 0 ? 'anticlockwise' : 'clockwise'}, travelled ${Math.abs(total).toFixed(2)} rad that way in 4s`);
 }

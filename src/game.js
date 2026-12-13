@@ -410,8 +410,9 @@ export class Game {
         const lim = TURN_RATE * dt;
         w.turn(p, Math.max(-lim, Math.min(lim, w.angleTo(p, p.want))));
       }
+      p.wall = false;
+      w.hugWall(p, p.want); // 2D arena: the wall is solid but harmless, players glide round it
       w.move(p, SPEED * dt);
-      p.wall = false; // 2D arena: walls are solid but harmless, players slide along them
       // walk the grid cell by cell so trails stay connected
       const target = p.near, P = w.pos;
       for (let guard = 0; guard < 12 && p.alive && p.cell !== target; guard++) {

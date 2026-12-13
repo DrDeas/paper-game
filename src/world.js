@@ -284,6 +284,36 @@ export class World {
     return false;
   }
 
+  // The arena wall as players feel it: a perfect circle just inside the grid's ragged
+  // rim. Call before moving. Near the wall the outward part of the heading is eased
+  // away, so a walker settles onto the wall and glides round it at full speed instead
+  // of ricocheting off individual grid edges. `prefer` (optional) is where the walker
+  // wants to go, used to pick a side when it runs at the wall dead-on.
+  hugWall(o, prefer) {
+    if (!this.flat) return;
+    const x = o.pos[0], y = o.pos[1], r = Math.hypot(x, y), R = this.extent - this.cellLen * 1.3;
+    const band = this.cellLen * 1.5; // start easing this far before the wall
+    if (r < R - band) return;
+    const rx = x / r, ry = y / r, h = o.h;
+    const out = h[0] * rx + h[1] * ry;
+    // how much outward heading is allowed here: all of it at the band's start, none at
+    // the wall, and a gentle pull back in if the walker has drifted past it
+    const limit = r < R ? (R - r) / band : -Math.min(0.35, ((r - R) / this.cellLen) * 0.6);
+    if (out <= limit) return;
+    let tx = h[0] - rx * out, ty = h[1] - ry * out; // the along-the-wall part
+    let tl = Math.hypot(tx, ty);
+    if (tl < 0.7) {
+      // arriving steeply: there is no real "along the wall" direction yet, so go the way
+      // the walker is steering (if it leans either way), else keep whatever lean it has
+      const lean = prefer ? (prefer[0] * -ry + prefer[1] * rx) / (Math.hypot(prefer[0], prefer[1]) || 1) : 0;
+      const side = Math.abs(lean) > 0.15 ? Math.sign(lean) : tl > 0.05 ? Math.sign(tx * -ry + ty * rx) || 1 : 1;
+      tx = -ry * side; ty = rx * side; tl = 1;
+    }
+    const along = Math.sqrt(Math.max(0, 1 - limit * limit)) / tl;
+    h[0] = tx * along + rx * limit; h[1] = ty * along + ry * limit; h[2] = 0;
+    o.wall = true;
+  }
+
   // is this point at (or beyond) the arena wall? Always false on closed worlds.
   nearWall(x, y, z, cells = 2.2) {
     return this.flat && Math.hypot(x, y, z) > this.extent - this.cellLen * cells;
