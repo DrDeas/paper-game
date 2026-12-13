@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { PALETTE, MAX_PLAYERS } from './game.js';
 import { SHAPES } from './world.js';
+import { POWERS, DRAW, ZAP_CELLS } from './powers.js';
 
 const TEX_W = 256;
 const S_NEAR = 14;     // planet radius in metres when fully zoomed in
@@ -174,6 +175,7 @@ class Ribbon {
     g.setDrawRange(0, 0);
     const c = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.3);
     this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+    this.base = c.clone(); this.solid = false;
     this.mesh.frustumCulled = false;
     this.n = 0;
     this.last = [0, 0, 0];
@@ -257,8 +259,13 @@ function makeAvatar(color) {
     new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   );
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12;
-  g.add(body, visor, shine, fin, ring);
-  g.userData.ring = ring;
+  const zap = new THREE.Mesh(
+    new THREE.RingGeometry(0.86, 1, 48),
+    new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  zap.rotation.x = -Math.PI / 2; zap.position.y = 0.3; zap.visible = false;
+  g.add(body, visor, shine, fin, ring, zap);
+  g.userData.ring = ring; g.userData.zap = zap;
   return g;
 }
 
@@ -358,6 +365,19 @@ export class View {
     this.points.frustumCulled = false;
     this.planet.add(this.points);
 
+    // things powers leave on the board, drawn as instanced meshes (planet space)
+    const inst = (geo, mat, max) => { const m = new THREE.InstancedMesh(geo, mat, max); m.count = 0; m.frustumCulled = false; this.planet.add(m); return m; };
+    const glow = { blending: THREE.AdditiveBlending, transparent: true, depthWrite: false };
+    this.itemMeshes = {
+      1: inst(new THREE.SphereGeometry(0.014, 14, 10), new THREE.MeshBasicMaterial(), 16),                       // paint balls
+      2: inst(new THREE.OctahedronGeometry(0.011, 0), new THREE.MeshLambertMaterial({ emissive: 0x222222 }), 48), // mines
+      3: inst(new THREE.CylinderGeometry(0.0045, 0.0065, 0.034, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), 640), // barrier posts
+      4: inst(new THREE.OctahedronGeometry(0.012, 0), new THREE.MeshBasicMaterial({ color: 0xfff2a8 }), 8),      // orbs
+      5: inst(new THREE.CylinderGeometry(0.004, 0.004, 0.5, 6), new THREE.MeshBasicMaterial({ color: 0xfff2a8, opacity: 0.55, ...glow }), 8), // radar beacons
+    };
+    this.radar = false; this.wide = false;
+    this._im = new THREE.Matrix4(); this._iq = new THREE.Quaternion(); this._is = new THREE.Vector3(); this._ic = new THREE.Color();
+
     // in-headset scoreboard
     this.panelCanvas = document.createElement('canvas');
     this.panelCanvas.width = 512; this.panelCanvas.height = 400;
@@ -377,7 +397,7 @@ export class View {
     this.axis = new THREE.Vector3(0, 0, 1);
     this.up = new THREE.Vector3(0, 1, 0);
     this.planeN = new THREE.Vector3(0, 1, 0);
-    this.turntable = false; this.spin = 0.6; this.follow = 0;
+    this.turntable = false; this.spin = 0.6; this.follow = 0; this.nearScale = S_NEAR;
     this._qa = new THREE.Quaternion(); this._qb = new THREE.Quaternion(); this._yAxis = new THREE.Vector3(0, 1, 0); this._zAxis = new THREE.Vector3(0, 0, 1); this._qc = new THREE.Quaternion();
     this.scale = 1;
     this.rigN = new THREE.Vector3(); this.rigU = new THREE.Vector3(); this.rigR = new THREE.Vector3();
@@ -486,6 +506,34 @@ export class View {
     this.pLife.fill(0);
   }
 
+  // list = 8 numbers per thing: kind, owner, position, normal (see powers.js drawList)
+  setItems(list, time) {
+    const M = this.itemMeshes, n = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, up = this._yAxis, v = this._v, nv = this._v2;
+    const put = (kind, lift, scale, owner, spin) => {
+      const mesh = M[kind];
+      if (n[kind] >= mesh.instanceMatrix.count) return;
+      this._iq.setFromUnitVectors(up, nv);
+      if (spin) this._iq.multiply(this._qc.setFromAxisAngle(up, spin));
+      this._im.compose(this._v3.copy(v).addScaledVector(nv, lift), this._iq, this._is.set(scale, scale, scale));
+      mesh.setMatrixAt(n[kind], this._im);
+      if (owner >= 0) mesh.setColorAt(n[kind], this._ic.setHex(PALETTE[owner] || 0xffffff));
+      n[kind]++;
+    };
+    for (let i = 0; list && i + DRAW <= list.length; i += DRAW) {
+      const kind = list[i], owner = list[i + 1];
+      v.set(list[i + 2], list[i + 3], list[i + 4]); nv.set(list[i + 5], list[i + 6], list[i + 7]);
+      if (kind === 1) put(1, 0.016, 1 + 0.15 * Math.sin(time * 30), owner);
+      else if (kind === 2) put(2, 0.012, 1 + 0.12 * Math.sin(time * 6 + i), owner, time * 2);
+      else if (kind === 3) put(3, 0.017, 1, owner);
+      else if (kind === 4) { put(4, 0.022 + 0.004 * Math.sin(time * 3 + i), 1, -1, time * 2.5); if (this.radar) put(5, 0.26, 1, -1); }
+    }
+    for (const k in M) {
+      M[k].count = n[k];
+      M[k].instanceMatrix.needsUpdate = true;
+      if (M[k].instanceColor) M[k].instanceColor.needsUpdate = true;
+    }
+  }
+
   seedTrail(id, cells) { this.ribbons[id].seed(this.world, cells); }
 
   burst(P, N, colorId, count, speed = 0.12) {
@@ -550,7 +598,9 @@ export class View {
     this.up.normalize();
     // zoomed out, the whole world (whatever its proportions) fits the same bubble
     const sFar = (S_FAR * 1.45) / Math.max(1.45, this.world.extent);
-    const s = (this.scale = Math.exp(Math.log(S_NEAR) * (1 - z) + Math.log(sFar) * z));
+    const near = this.wide ? S_NEAR * 0.6 : S_NEAR; // Eagle Eye: everything close-up is seen from further back
+    this.nearScale += (near - this.nearScale) * Math.min(1, dt * 3);
+    const s = (this.scale = Math.exp(Math.log(this.nearScale) * (1 - z) + Math.log(sFar) * z));
     const N = this.rigN.set(0, 1 - e + 0.4 * e, e).normalize();
     const U = this.rigU.set(0, 0, -1).addScaledVector(N, N.z).normalize();
     const R = this.rigR.crossVectors(U, N);
@@ -616,7 +666,9 @@ export class View {
     for (let id = 1; id <= MAX_PLAYERS; id++) {
       const p = game.players[id], av = this.avatars[id], lb = this.labels[id];
       const P = p.pos, N = p.n;
-      this.ribbons[id].update(p, P, N);
+      const rb = this.ribbons[id], solid = p.fxKind === 'tail' && p.fx > 0;
+      rb.update(p, P, N);
+      if (solid !== rb.solid) { rb.solid = solid; rb.mesh.material.color.copy(solid ? this._ic.set(0xffffff) : rb.base); } // Iron Tail: the line turns white
       av.visible = lb.sprite.visible = p.alive;
       if (!p.alive) continue;
       // orthonormal frame: x = N x h, y = N, z = h
@@ -630,7 +682,11 @@ export class View {
       const grow = Math.min(1, (game.time - p.spawnTime) / 0.35);
       av.scale.setScalar(0.017 * (grow + Math.sin(grow * Math.PI) * 0.3));
       av.userData.ring.scale.setScalar(1 + 0.12 * Math.sin(game.time * 6 + id));
-      lb.set(p.name, game.pct(p).toFixed(1) + '%', p === leader);
+      const zap = av.userData.zap;
+      zap.visible = p.fxKind === 'zap' && p.fx > 0;
+      if (zap.visible) zap.scale.setScalar(((ZAP_CELLS * world.cellLen) / 0.017) * (0.92 + 0.08 * Math.sin(game.time * 40)));
+      const pw = POWERS[p.power];
+      lb.set((pw && p.power !== 'none' ? pw.icon + ' ' : '') + p.name, game.pct(p).toFixed(1) + '%', p === leader);
       lb.sprite.position.set(P[0] + N[0] * 0.05, P[1] + N[1] * 0.05, P[2] + N[2] * 0.05).applyMatrix4(this.planet.matrix);
       lb.sprite.scale.set(labelW, labelW * 0.4, 1);
     }

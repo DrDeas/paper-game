@@ -54,5 +54,6 @@ export const sfx = {
     });
     for (let i = 0; i < 14; i++) tone(1568 * (1 + (i % 4) * 0.25), 0.09, { type: 'sine', vol: 0.035, delay: t - beat * 6 + i * 0.09 });
   },
+  power() { tone(520, 0.09, { type: 'square', vol: 0.07, to: 1040 }); tone(1040, 0.16, { type: 'triangle', vol: 0.09, delay: 0.07, to: 1560 }); },
   death() { tone(380, 0.5, { type: 'sawtooth', vol: 0.1, to: 60 }); },
 };

@@ -1,5 +1,6 @@
 // Core simulation: territory, trails, captures, eliminations. Headless-friendly.
 import { initBot, botThink } from './bots.js';
+import { POWERS, POWER_KEYS, initPowers, stepPowers, clearPowers, speedMul, blockedFor } from './powers.js';
 
 export const MAX_PLAYERS = 12;
 export const HUMAN_ID = 1;
@@ -36,6 +37,7 @@ export class Game {
     this._queue = new Int32Array(V);
     this._stamp = new Int32Array(V);
     this._stampN = 0;
+    initPowers(this);
     this.winner = null;
     this.winAt = 0.995; // owning this share of the planet finishes the job (see _conquer)
     this.spawnStats = { full: 0, reduced: 0, waited: 0, forced: 0 };
@@ -45,6 +47,7 @@ export class Game {
       this.players.push({
         id, name: '', isBot: id !== HUMAN_ID, alive: false,
         pos: [0, 0, 1], h: [1, 0, 0], n: [0, 0, 1], tri: 0, near: 0, want: null, cell: 0,
+        power: 'none', cd: 0, fx: 0, fxKind: '', fxTick: 0, boost: 0,
         trailCells: [], count: 0, best: 0, kills: 0, pieces: 1,
         respawnAt: id === HUMAN_ID ? Infinity : 0.2 + id * 0.12, spawnTime: 0, ai: null,
       });
@@ -74,8 +77,9 @@ export class Game {
     if (p.alive) initBot(p, this.rng); else p.respawnAt = this.time + 2;
   }
 
-  join(name, id = HUMAN_ID) {
+  join(name, id = HUMAN_ID, power = 'none') {
     const p = this.players[id];
+    p.power = POWERS[power] ? power : 'none';
     if (p.alive) this.kill(p, null, true);
     p.name = name || 'You';
     this.spawn(p);
@@ -149,6 +153,7 @@ export class Game {
     p.alive = true;
     p.trailCells.length = 0;
     p.count = 0; p.best = 0; p.kills = 0; p.pieces = 1;
+    p.cd = 3; p.fx = 0; p.fxKind = ''; p.boost = 0; // a short wait before the first use of a power
     p.want = null;
     p.cell = bestCell;
     p.spawnTime = this.time;
@@ -173,6 +178,7 @@ export class Game {
     }
     if (p.isBot) {
       p.name = BOT_NAMES[(rng() * BOT_NAMES.length) | 0];
+      p.power = POWER_KEYS[(rng() * POWER_KEYS.length) | 0];
       initBot(p, rng);
     }
     this.dirty = true; this.rev++;
@@ -257,7 +263,7 @@ export class Game {
     for (const c of victim.trailCells) if (this.trail[c] === id) this.trail[c] = 0;
     victim.trailCells.length = 0;
     // the victor inherits the fallen player's land instead of it vanishing
-    const annex = killer && killer !== victim && killer.alive;
+    const annex = why !== 'shock' && killer && killer !== victim && killer.alive; // a shockwave wipes land instead
     const w = this.world;
     let annexed = 0;
     for (let c = 0; c < V; c++) {
@@ -375,6 +381,7 @@ export class Game {
   _conquer(p) {
     const w = this.world, V = w.V;
     this.winner = p;
+    clearPowers(this);
     for (const q of this.players) if (q && q.alive && q !== p) this.kill(q, p);
     p.trailCells.length = 0;
     this.trail.fill(0);
@@ -412,15 +419,26 @@ export class Game {
       }
       p.wall = false;
       w.hugWall(p, p.want); // 2D arena: the wall is solid but harmless, players glide round it
-      w.move(p, SPEED * dt);
+      const px = p.pos[0], py = p.pos[1], pz = p.pos[2], hx = p.h[0], hy = p.h[1], hz = p.h[2], ptri = p.tri, pnear = p.near;
+      w.move(p, SPEED * speedMul(this, p) * dt);
       // walk the grid cell by cell so trails stay connected
       const target = p.near, P = w.pos;
       for (let guard = 0; guard < 12 && p.alive && p.cell !== target; guard++) {
         let n = w.adjacent(p.cell, target) ? target : w.stepToward(P[target * 3], P[target * 3 + 1], P[target * 3 + 2], p.cell);
         if (n === p.cell) n = target; // no downhill step left: hop (rare, on badly stretched cells)
+        if (blockedFor(this, p, n)) {
+          // a rival's barrier or solid line: step back and bounce off it
+          let dx = P[n * 3] - px, dy = P[n * 3 + 1] - py, dz = P[n * 3 + 2] - pz;
+          const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+          const into = Math.max(0, hx * dx + hy * dy + hz * dz);
+          p.pos[0] = px; p.pos[1] = py; p.pos[2] = pz; p.tri = ptri; p.near = pnear;
+          p.h[0] = hx - 2 * into * dx; p.h[1] = hy - 2 * into * dy; p.h[2] = hz - 2 * into * dz;
+          break;
+        }
         this._enter(p, n);
       }
     }
+    stepPowers(this, dt);
   }
 
   // sorted standings (alive only)

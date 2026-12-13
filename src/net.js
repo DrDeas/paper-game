@@ -2,11 +2,12 @@
 // authoritative simulation and friends connect to it directly over WebRTC data
 // channels. PeerJS (vendored) is used only to introduce the browsers to each other.
 import { MAX_PLAYERS } from './game.js';
+import { POWER_KEYS, FX, drawList } from './powers.js';
 
 const PREFIX = 'lasso-planet-v1-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no lookalikes (0/O, 1/I)
 export const MAX_GUESTS = 7;
-const FIELDS = 13; // per player: alive, position, heading, surface normal, trail length, land count, kills
+const FIELDS = 18; // per player: alive, position, heading, surface normal, trail length, land count, kills
 
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 
@@ -144,6 +145,7 @@ export function packPlayers(game) {
     a[o + 4] = p.h[0]; a[o + 5] = p.h[1]; a[o + 6] = p.h[2];
     a[o + 7] = p.n[0]; a[o + 8] = p.n[1]; a[o + 9] = p.n[2];
     a[o + 10] = p.trailCells.length; a[o + 11] = p.count; a[o + 12] = p.kills;
+    a[o + 13] = p.cd; a[o + 14] = p.fx; a[o + 15] = Math.max(0, FX.indexOf(p.fxKind)); a[o + 16] = Math.max(0, POWER_KEYS.indexOf(p.power)); a[o + 17] = p.boost;
   }
   return a;
 }
@@ -162,7 +164,7 @@ export class HostSync {
   init(seat) {
     const g = this.game;
     return {
-      k: 'init', shape: g.world.shapeKey, you: seat, t: g.time, n: names(g), p: packPlayers(g),
+      k: 'init', shape: g.world.shapeKey, you: seat, t: g.time, n: names(g), p: packPlayers(g), it: drawList(g),
       owner: g.owner.slice(), cap: g.capTime.slice(),
       trails: g.players.slice(1).map((p) => (p.alive ? p.trailCells.slice() : [])),
       won: g.winner ? g.winner.id : 0,
@@ -171,7 +173,7 @@ export class HostSync {
 
   // one state message per network tick
   snapshot() {
-    const g = this.game, msg = { k: 's', t: g.time, p: packPlayers(g) };
+    const g = this.game, msg = { k: 's', t: g.time, p: packPlayers(g), it: drawList(g) };
     if (g.rev !== this.rev) {
       this.rev = g.rev;
       const V = g.world.V, idx = [];
@@ -201,6 +203,7 @@ export class GuestSync {
     game.time = init.t;
     game.dirty = true;
     if (init.won) game.winner = game.players[init.won];
+    game.draw = init.it ? f32(init.it) : new Float32Array(0); // balls, mines, barriers, orbs to draw
     this.a = this.b = { t: init.t, p: f32(init.p), at: performance.now() };
     this._names(init.n);
     this._players(this.b.p, this.b.p, 1);
@@ -213,6 +216,7 @@ export class GuestSync {
     const g = this.game;
     this.a = this.b;
     this.b = { t: msg.t, p: f32(msg.p), at: performance.now() };
+    if (msg.it) g.draw = f32(msg.it);
     if (msg.ci) {
       const ci = u16(msg.ci), co = u8(msg.co), ct = f32(msg.ct);
       for (let i = 0; i < ci.length; i++) { g.owner[ci[i]] = co[i]; g.capTime[ci[i]] = ct[i]; }
@@ -230,6 +234,7 @@ export class GuestSync {
       if (alive && !p.alive) p.spawnTime = g.time;
       p.alive = alive;
       p.trailCells.length = B[o + 10]; p.count = B[o + 11]; p.kills = B[o + 12];
+      p.cd = B[o + 13]; p.fx = B[o + 14]; p.fxKind = FX[B[o + 15]] || ''; p.power = POWER_KEYS[B[o + 16]] || 'none'; p.boost = B[o + 17];
       if (p.count > p.best) p.best = p.count;
       if (!alive) { p.best = 0; continue; }
       // blend only while the two samples describe the same continuous path

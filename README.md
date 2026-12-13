@@ -17,6 +17,35 @@ Own **100% of the planet** and you win: a victory wave sweeps round the world, f
 chiptune fanfare plays. (Once a player holds 99.5% the last sliver falls to them automatically — there is
 no "outside" left to close a loop against.) Bots can win too.
 
+## Powers
+
+Each player picks one power on the menu (bots get one at random; its icon shows beside their name).
+Triggered powers recharge after use; fire yours with **F**, right-click, the round on-screen button,
+or the grip on a VR controller. "Paint" means claiming land directly.
+
+| Power | What it does |
+|---|---|
+| 💦 Splash | Paints a circle of land all around you |
+| 📣 Blast | Paints a wide cone of land in front of you |
+| 🔴 Paint Ball | Fires a ball that knocks out a rival it hits, then bursts into paint |
+| 💣 Mines | Drops a mine; a rival who touches it sets off a burst of your paint |
+| 🫧 Drip Trail | For a few seconds, leaves splats of paint along your path |
+| 🌀 Shockwave | Wipes out nearby rivals and their land |
+| 💨 Dash | A surge of speed that paints the ground you cross |
+| 🏠 Home Turf | Always on: faster on your own land |
+| 🧭 Explorer | Always on: faster outside your land |
+| 👟 Quick Feet | Always on: a little faster everywhere |
+| ⚡ Zap | Electrifies the air around you; rivals who come close are knocked out |
+| 🛡️ Barrier | Raises a ring of barrier around you that rivals cannot cross |
+| 🔗 Iron Tail | For a few seconds your line is solid: rivals bounce off it |
+| 🦅 Eagle Eye | Always on: see more of the world around you |
+| 📡 Radar | Always on: beacons show where power orbs are |
+| ⭕ Classic | No power |
+
+Golden **orbs** appear around the world. Collecting one recharges a triggered power at once, or gives a
+short burst of speed if your power is always on. Players are immune to knock-out powers for two
+seconds after spawning.
+
 ## 2D arena
 
 The menu has a **3D worlds / 2D arena** switch. The 2D arena is one flat, round board seen from above,
@@ -91,6 +120,7 @@ moving you through space, and the sky stays fixed, which keeps it comfortable.
 - `src/world.js` — the grid: a geodesic mesh (~41k cells) whose vertices are positioned per world, plus walking straight lines (geodesics) across it.
 - `tools/` — the offline sculpting kit: signed-distance primitives, the shape definitions, and the baker.
 - `src/game.js` — the rules: trails, enclosure flood-fill (everything except the largest outside region is captured), eliminations, respawns.
+- `src/powers.js` — the powers, the things they leave on the board (paint balls, mines, barriers) and orbs.
 - `src/bots.js` — bot AI: box-shaped excursions, path-finding home that avoids their own trail, threat assessment, and hunting exposed trails.
 - `src/view.js` — rendering. Ownership lives in a float texture read by the planet shader, so captures cost one small texture upload; borders are anti-aliased and smoothed in the fragment shader. Also the zoom "rig" shared by desktop and XR.
 - `src/net.js` — multiplayer: room codes, host/guest connections, snapshot + changed-cell sync, guest-side interpolation.

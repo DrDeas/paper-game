@@ -19,6 +19,9 @@
   <ol id="board"></ol>
   <div id="feed"></div>
   <div id="toast"></div>
+  <button id="powerBtn" hidden aria-label="Use power">
+    <span class="ico" id="powerIco"></span><span class="lbl" id="powerLbl"></span>
+  </button>
   <div class="zoomer">
     <button id="zoomIn" aria-label="Zoom in">+</button>
     <button id="zoomOut" aria-label="Zoom out">&minus;</button>
@@ -49,6 +52,11 @@
       <div id="shapes" role="listbox" aria-label="Choose a world"></div>
       <button class="nav next" id="shapeNext" aria-label="More worlds">&rsaquo;</button>
     </div>
+    <div class="powerPick">
+      <div class="powerHead">Power <b id="powerName"></b></div>
+      <div id="powers" role="listbox" aria-label="Choose a power"></div>
+      <p class="hint" id="powerText"></p>
+    </div>
     <p class="arenaNote" id="arenaNote" hidden>One flat, round arena seen from above. Same rules. <b>The wall is safe:</b> you slide along it, so you can claim land right up to the edge.</p>
     <button id="play" class="primary">Play</button>
     <div class="mp">
@@ -74,8 +82,8 @@
     </div>
     <p class="hint" id="xrHint"></p>
     <p class="hint">
-      <b>Steer</b> mouse / drag / WASD &middot; <b>Zoom</b> scroll / pinch / Q&thinsp;E &middot; <b>Space</b> whole-planet view<br>
-      <b>Friends</b> host a game and share the link &middot; <b>VR</b> right stick or hold trigger and point to steer &middot; left stick zooms &middot; A/X toggles globe view
+      <b>Steer</b> mouse / drag / WASD &middot; <b>Zoom</b> scroll / pinch / Q&thinsp;E &middot; <b>Space</b> whole-planet view &middot; <b>Power</b> F / right-click / the round button<br>
+      <b>Friends</b> host a game and share the link &middot; <b>VR</b> right stick or hold trigger and point to steer &middot; left stick zooms &middot; A/X toggles globe view &middot; grip uses your power
     </p>
   </div>
 </div>

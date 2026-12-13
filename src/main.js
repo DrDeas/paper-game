@@ -2,6 +2,7 @@ import { World, SHAPES, loadWorld } from './world.js';
 import { Game, HUMAN_ID } from './game.js';
 import { View, THREE, hex } from './view.js';
 import { sfx, unlockAudio } from './audio.js';
+import { POWERS, usePower, drawList } from './powers.js';
 import { Net, HostSync, GuestSync, cleanCode, MAX_GUESTS } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -122,6 +123,35 @@ strip.addEventListener('pointerdown', (e) => {
   };
   addEventListener('pointermove', moveTo); addEventListener('pointerup', up);
 });
+// ---- power picker ----
+let powerKey = params.get('power') || store.get('lp.power', 'splash');
+if (!POWERS[powerKey]) powerKey = 'splash';
+function setPower(k) {
+  powerKey = k; store.set('lp.power', k);
+  for (const b of $('powers').children) {
+    const on = b.dataset.k === k;
+    b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
+    if (on) b.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+  $('powerName').textContent = POWERS[k].name;
+  $('powerText').textContent = POWERS[k].text;
+}
+for (const [k, d] of Object.entries(POWERS)) {
+  const b = document.createElement('button');
+  b.textContent = d.icon; b.title = d.name; b.dataset.k = k; b.setAttribute('role', 'option'); b.setAttribute('aria-label', d.name);
+  b.onclick = () => { if (!playing) setPower(k); };
+  $('powers').append(b);
+}
+setPower(powerKey);
+
+// press the button: fire my power (a guest asks the host to)
+function firePower() {
+  if (!playing || !me.alive) return;
+  if (role === 'guest') net.send({ k: 'u' }); else usePower(game, me);
+}
+$('powerBtn').onclick = firePower;
+addEventListener('contextmenu', (e) => { if (playing) { e.preventDefault(); firePower(); } });
+
 $('name').value = store.get('lp.name', '');
 
 // switch planet from the menu: fetch its data first, keep showing the old one meanwhile
@@ -150,10 +180,10 @@ function start() {
   store.set('lp.name', $('name').value.trim());
   if (role === 'guest') {
     joinPending = true; guestWant = null;
-    net.send({ k: 'join', name }); // the host spawns us
+    net.send({ k: 'join', name, power: powerKey }); // the host spawns us
   } else {
     if (game.winner) buildWorld(shapeKey); // the last planet was conquered: start a fresh one
-    game.join(name);
+    game.join(name, HUMAN_ID, powerKey);
   }
   playing = true; startedAt = game.time;
   view.zoomTarget = view.inXR ? xrZoom : playZoom;
@@ -171,7 +201,8 @@ function gameOver(e) {
   if (peak > best) { best = peak; store.set('lp.best', best.toFixed(2)); }
   $('result').hidden = false;
   $('resultTitle').classList.remove('won');
-  $('resultTitle').textContent = e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
+  const how = { zap: 'zapped you!', shock: 'caught you in a shockwave!', ball: 'hit you with a paint ball!' }[e.why];
+  $('resultTitle').textContent = how && e.byName ? `${e.byName} ${how}` : e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
   $('statPct').textContent = peak.toFixed(1) + '%';
   $('statKills').textContent = me.kills;
   $('statTime').textContent = Math.round(game.time - startedAt) + 's';
@@ -279,9 +310,10 @@ async function hostGame() {
     const seat = seats.get(cid);
     if (!seat || !m) return;
     if (m.k === 'i') game.players[seat].want = vec3(m.w);
+    else if (m.k === 'u') usePower(game, game.players[seat]);
     else if (m.k === 'join') {
       if (game.winner) buildWorld(shapeKey); // anyone can kick off the next planet
-      game.join(String(m.name || 'Guest').slice(0, 14), seat);
+      game.join(String(m.name || 'Guest').slice(0, 14), seat, String(m.power || 'none'));
     }
   };
   mpLive();
@@ -399,6 +431,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'Space') { e.preventDefault(); if (playing) toggleZoom(); else start(); }
+  if (e.code === 'KeyF' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') firePower();
   if (e.code.startsWith('Arrow') || 'KeyW KeyA KeyS KeyD'.includes(e.code)) pointerSteer = false;
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -542,6 +575,7 @@ function xrInput(dt) {
       } else if (Math.hypot(ax, ay) > 0.35) want = view.headingFromStick(ax, -ay);
       const pressed = gp.buttons.map((b) => b.pressed);
       if (pressed[4] && !u.prev[4]) toggleZoom();
+      if (pressed[1] && !u.prev[1]) firePower(); // grip
       if (pressed[5] && !u.prev[5]) recentre();
       u.prev = pressed;
     }
@@ -580,6 +614,16 @@ function updateHud() {
   if (!$('hud').hidden) {
     $('board').innerHTML = rows.map((p) =>
       `<li class="${p === me ? 'me' : ''}" style="background:${hex(p.id)}"><i>${st.indexOf(p) + 1}</i><span>${esc(p.name)}</span>${fmt(p)}</li>`).join('');
+    // power button: icon, and how much of the recharge is left
+    const pw = POWERS[me.power] || POWERS.none, btn = $('powerBtn');
+    btn.hidden = !me.alive || me.power === 'none';
+    if (!btn.hidden) {
+      const active = me.fx > 0, wait = pw.cd ? me.cd : 0;
+      btn.className = !pw.cd ? 'passive' : active ? 'on' : wait > 0 ? 'wait' : 'ready';
+      btn.style.setProperty('--cd', pw.cd ? Math.round((wait / pw.cd) * 100) + '%' : '0%');
+      $('powerIco').textContent = pw.icon;
+      $('powerLbl').textContent = !pw.cd ? (me.boost > 0 ? 'BOOST' : 'ON') : active ? 'ACTIVE' : wait > 0 ? Math.ceil(wait) + 's' : 'READY';
+    }
     const pct = me.alive ? game.pct(me) : 0;
     const scale = Math.max(10, Math.ceil(Math.max(pct, best) / 10) * 10);
     $('barFill').style.width = (pct / scale) * 100 + '%';
@@ -591,7 +635,7 @@ function updateHud() {
   if (view.inXR) {
     view.drawPanel({
       title: me.alive ? fmt(me) : 'Lasso Planet',
-      sub: 'best ' + Math.max(best, me.alive ? game.pct(me) : 0).toFixed(1) + '%',
+      sub: me.alive && POWERS[me.power]?.cd ? POWERS[me.power].icon + ' ' + (me.fx > 0 ? 'active' : me.cd > 0 ? Math.ceil(me.cd) + 's' : 'READY (grip)') : 'best ' + Math.max(best, me.alive ? game.pct(me) : 0).toFixed(1) + '%',
       rows: rows.map((p) => ({ rank: st.indexOf(p) + 1, name: p.name, pct: fmt(p), color: hex(p.id), me: p === me })),
       message: playing ? '' : game.winner ? lastResult + '  Trigger: new planet' : (lastResult ? lastResult + '  ' : '') + 'Pull the trigger to play',
     });
@@ -608,6 +652,15 @@ function handleEvents() {
         const gain = (e.gained / world.V) * 100;
         if (gain >= 0.1) toast('+' + gain.toFixed(1) + '%', hex(myId));
       }
+    } else if (e.type === 'power') {
+      view.burst(e.d, e.n, e.id, e.power === 'shock' ? 90 : 36, e.power === 'shock' ? 0.45 : 0.18);
+      if (e.id === myId) sfx.power(); else if (e.power === 'shock' || e.power === 'zap') sfx.kill();
+    } else if (e.type === 'boom') {
+      view.burst(e.d, e.n, e.id, 60, 0.25);
+      if (e.id === myId) sfx.capture(200);
+    } else if (e.type === 'orb') {
+      view.burst(e.d, e.n, 1, 30, 0.2);
+      if (e.id === myId) { sfx.power(); toast(POWERS[me.power]?.cd ? 'Power recharged!' : 'Speed boost!', '#fff2a8'); }
     } else if (e.type === 'win') {
       planetWon(e);
     } else if (e.type === 'severed') {
@@ -667,6 +720,9 @@ view.renderer.setAnimationLoop((now) => {
   view.menuShiftTarget = $('menu').classList.contains('hide') ? 0 : 1;
   const leader = me.alive ? me : game.standings()[0];
   view.turntable = !playing && !game.winner;
+  view.wide = playing && me.alive && me.power === 'eagle';
+  view.radar = playing && me.power === 'radar';
+  view.setItems(role === 'guest' ? game.draw : drawList(game), game.time);
   view.update(dt, leader || null);
   if (now > hudAt) { hudAt = now + 200; updateHud(); }
   view.render();
