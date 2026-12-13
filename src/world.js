@@ -347,7 +347,8 @@ export class World {
   }
 
   // Walk `dist` straight ahead along the surface (a geodesic): cross triangle after
-  // triangle, unfolding the heading over each shared edge. Updates o.pos, o.h, o.tri, o.n
+  // triangle, unfolding the heading over each shared edge. At an arena wall the walker
+  // slides along it (and o.wall is set). Updates o.pos, o.h, o.tri, o.n
   // and o.near (the cell being stood on: the nearest corner of the current triangle).
   move(o, dist) {
     const T = this.tris, P = this.pos, tn = this.triN, TN = this.triNbr, VN = this.normals;
@@ -386,10 +387,18 @@ export class World {
       dist -= tHit;
       // unfold over the shared edge: keep the along-edge part, swing the across-edge part
       const nt = TN[t * 3 + exit];
-      if (nt < 0) { o.wall = true; break; } // ran into the arena wall
       const pa = T[t * 3 + ((exit + 1) % 3)] * 3, pb = T[t * 3 + ((exit + 2) % 3)] * 3;
       let ex = P[pb] - P[pa], ey = P[pb + 1] - P[pa + 1], ez = P[pb + 2] - P[pa + 2];
       k = Math.hypot(ex, ey, ez) || 1; ex /= k; ey /= k; ez /= k;
+      if (nt < 0) {
+        // the arena wall: it cannot be crossed, so slide along it instead
+        const along = h[0] * ex + h[1] * ey + h[2] * ez >= 0 ? 1 : -1;
+        h[0] = ex * along; h[1] = ey * along; h[2] = ez * along;
+        const po = T[t * 3 + exit] * 3; // step a hair back inside, toward the far corner
+        pos[0] += (P[po] - pos[0]) * 1e-5; pos[1] += (P[po + 1] - pos[1]) * 1e-5; pos[2] += (P[po + 2] - pos[2]) * 1e-5;
+        o.wall = true;
+        continue;
+      }
       const mx = tn[nt * 3], my = tn[nt * 3 + 1], mz = tn[nt * 3 + 2];
       const he = h[0] * ex + h[1] * ey + h[2] * ez;
       const hp = h[0] * (ny * ez - nz * ey) + h[1] * (nz * ex - nx * ez) + h[2] * (nx * ey - ny * ex);

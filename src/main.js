@@ -171,7 +171,7 @@ function gameOver(e) {
   if (peak > best) { best = peak; store.set('lp.best', best.toFixed(2)); }
   $('result').hidden = false;
   $('resultTitle').classList.remove('won');
-  $('resultTitle').textContent = e.why === 'wall' ? 'You hit the wall!' : e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
+  $('resultTitle').textContent = e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
   $('statPct').textContent = peak.toFixed(1) + '%';
   $('statKills').textContent = me.kills;
   $('statTime').textContent = Math.round(game.time - startedAt) + 's';

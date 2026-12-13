@@ -20,7 +20,8 @@ no "outside" left to close a loop against.) Bots can win too.
 ## 2D arena
 
 The menu has a **3D worlds / 2D arena** switch. The 2D arena is one flat, round board seen from above,
-with the same rules, bots and multiplayer, plus a wall round the rim: touch it and you are out. It has
+with the same rules, bots and multiplayer, and a solid wall round the rim: players slide along it, so
+land can be claimed right up to the edge (and the whole arena can be won). It has
 about the same number of cells as a 3D world. In a headset the board is the floor you stand on when
 zoomed in, and a tilted tabletop map in front of you when zoomed out.
 

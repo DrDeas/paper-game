@@ -411,7 +411,7 @@ export class Game {
         w.turn(p, Math.max(-lim, Math.min(lim, w.angleTo(p, p.want))));
       }
       w.move(p, SPEED * dt);
-      if (p.wall) { p.wall = false; this.kill(p, null, false, 'wall'); continue; } // 2D arena: the rim is deadly
+      p.wall = false; // 2D arena: walls are solid but harmless, players slide along them
       // walk the grid cell by cell so trails stay connected
       const target = p.near, P = w.pos;
       for (let guard = 0; guard < 12 && p.alive && p.cell !== target; guard++) {
