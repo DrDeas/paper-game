@@ -40,11 +40,16 @@
       </div>
     </div>
     <input id="name" maxlength="14" placeholder="Your name" autocomplete="off" spellcheck="false">
+    <div class="seg" id="dim" role="tablist" aria-label="Game mode">
+      <button data-d="3d" role="tab">3D worlds</button>
+      <button data-d="2d" role="tab">2D arena</button>
+    </div>
     <div class="carousel">
       <button class="nav prev" id="shapePrev" aria-label="Previous worlds" hidden>&lsaquo;</button>
       <div id="shapes" role="listbox" aria-label="Choose a world"></div>
       <button class="nav next" id="shapeNext" aria-label="More worlds">&rsaquo;</button>
     </div>
+    <p class="arenaNote" id="arenaNote" hidden>One flat, round arena seen from above. Same rules, plus one more: <b>touch the wall and you are out.</b></p>
     <button id="play" class="primary">Play</button>
     <div class="mp">
       <div class="mpRow" id="mpIdle">

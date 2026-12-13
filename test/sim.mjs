@@ -13,7 +13,7 @@ for (const shape of Object.keys(SHAPES)) {
   const SECONDS = SHAPES[shape].r ? 240 : 120;
   const g = new Game(w, rng);
   g.players[1].isBot = true; g.players[1].respawnAt = 0;
-  const deaths = { self: 0, cut: 0 }; let severed = 0, captures = 0, t0 = Date.now(), maxPct = 0;
+  const deaths = { self: 0, cut: 0, wall: 0 }; let severed = 0, captures = 0, t0 = Date.now(), maxPct = 0;
   // spawning must never take or touch anyone's land: measure the real gap each time
   let minGap = 1e9;
   const realSpawn = g.spawn.bind(g);
@@ -37,7 +37,7 @@ for (const shape of Object.keys(SHAPES)) {
       if (T[t] !== q.cell && T[t + 1] !== q.cell && T[t + 2] !== q.cell) throw new Error(`${shape}: player's cell is not under the player (t=${g.time.toFixed(1)})`);
     }
     for (const e of g.events) {
-      if (e.type === 'death') e.by === e.id ? deaths.self++ : deaths.cut++;
+      if (e.type === 'death') e.why === 'wall' ? deaths.wall++ : e.by === e.id ? deaths.self++ : deaths.cut++;
       if (e.type === 'capture') captures++;
       if (e.type === 'severed') severed++;
     }
@@ -67,7 +67,7 @@ for (const shape of Object.keys(SHAPES)) {
     }
   }
   const top = g.standings().slice(0, 4).map((p) => `${p.name} ${g.pct(p).toFixed(1)}%`).join(', ');
-  console.log(`${shape.padEnd(10)} ${Date.now() - t0}ms/${SECONDS}s  captures=${captures} severed=${severed} selfDeaths=${deaths.self} cuts=${deaths.cut} maxPct=${maxPct.toFixed(1)} spawns=${JSON.stringify(g.spawnStats)} minGap=${minGap.toFixed(1)} | ${top}`);
+  console.log(`${shape.padEnd(10)} ${Date.now() - t0}ms/${SECONDS}s  captures=${captures} severed=${severed} selfDeaths=${deaths.self} wallDeaths=${deaths.wall} cuts=${deaths.cut} maxPct=${maxPct.toFixed(1)} spawns=${JSON.stringify(g.spawnStats)} minGap=${minGap.toFixed(1)} | ${top}`);
 }
 
 // win path: lower the threshold so a bot gets there, then check the planet is fully theirs

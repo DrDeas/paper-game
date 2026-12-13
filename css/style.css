@@ -168,3 +168,10 @@ button.primary:active { transform: translateY(4px); box-shadow: 0 1px 0 #b98300;
 .card, .carousel, #shapes { min-width: 0; max-width: 100%; }
 .carousel { max-width: none; }
 #shapes button { touch-action: pan-x; }
+
+/* 2D / 3D switch */
+.seg { display: flex; margin-top: 12px; padding: 4px; border-radius: 22px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); }
+.seg button { flex: 1; height: 34px; border: 0; border-radius: 17px; background: transparent; color: #c3cbf5; font: 800 13.5px var(--font); cursor: pointer; transition: background 0.15s, color 0.15s; }
+.seg button.on { background: #fff; color: #171538; }
+.seg button:disabled { opacity: 0.5; cursor: default; }
+.arenaNote { margin: 12px 0; padding: 12px 10px; border-radius: 18px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.5; color: #c3cbf5; }

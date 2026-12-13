@@ -89,6 +89,7 @@ export class Game {
     for (let c = 0; c < V; c++) {
       if (this.owner[c] || this.trail[c]) { dist[c] = 0; q[tail++] = c; } else dist[c] = 1e6;
     }
+    for (const c of w.border) if (dist[c]) { dist[c] = 0; q[tail++] = c; } // keep clear of arena walls too
     while (head < tail) {
       const c = q[head++], d = dist[c] + 1;
       for (let j = 0; j < 6; j++) {
@@ -249,7 +250,7 @@ export class Game {
     for (const q of this.players) if (q && q.alive && q.count <= 0) this.kill(q, by);
   }
 
-  kill(victim, killer, silent = false) {
+  kill(victim, killer, silent = false, why = '') {
     if (!victim.alive) return;
     victim.alive = false;
     const id = victim.id, V = this.world.V;
@@ -281,7 +282,7 @@ export class Game {
     if (!silent) {
       this.events.push({
         type: 'death', id, name: victim.name, by: killer ? killer.id : 0,
-        byName: killer ? killer.name : '', d: victim.pos.slice(), n: victim.n.slice(), best: victim.best, annexed,
+        byName: killer ? killer.name : '', d: victim.pos.slice(), n: victim.n.slice(), best: victim.best, annexed, why,
       });
     }
   }
@@ -410,6 +411,7 @@ export class Game {
         w.turn(p, Math.max(-lim, Math.min(lim, w.angleTo(p, p.want))));
       }
       w.move(p, SPEED * dt);
+      if (p.wall) { p.wall = false; this.kill(p, null, false, 'wall'); continue; } // 2D arena: the rim is deadly
       // walk the grid cell by cell so trails stay connected
       const target = p.near, P = w.pos;
       for (let guard = 0; guard < 12 && p.alive && p.cell !== target; guard++) {

@@ -109,10 +109,35 @@ function rotated(p, ang) {
   return [h[0] * cs + l[0] * sn, h[1] * cs + l[1] * sn, h[2] * cs + l[2] * sn];
 }
 
+// is there an arena wall a few cells ahead in direction `dir`?
+function wallAhead(w, p, dir) {
+  const d = p.n, o = p.pos;
+  let x = dir[0], y = dir[1], z = dir[2];
+  const k = x * d[0] + y * d[1] + z * d[2];
+  x -= d[0] * k; y -= d[1] * k; z -= d[2] * k;
+  const l = Math.hypot(x, y, z);
+  if (l < 1e-6) return false;
+  const a = (w.cellLen * 3.5) / l;
+  return w.nearWall(o[0] + x * a, o[1] + y * a, o[2] + z * a) || w.nearWall(o[0] + x * a * 2, o[1] + y * a * 2, o[2] + z * a * 2);
+}
+
 export function botThink(game, p) {
   const ai = p.ai, now = game.time, rng = game.rng, w = game.world;
   if (now < ai.thinkAt) return;
   ai.thinkAt = now + 0.09 + rng() * 0.05;
+  decide(game, p);
+  // 2D arena: whatever the plan was, do not drive into the wall
+  if (w.flat && wallAhead(w, p, p.want || p.h)) {
+    const s = ai.turnDir;
+    for (const a of [0.7 * s, -0.7 * s, 1.4 * s, -1.4 * s, 2.1 * s, -2.1 * s, 3.0]) {
+      const cand = rotated(p, a);
+      if (!wallAhead(w, p, cand) && !blocked(game, p, cand)) { p.want = cand; break; }
+    }
+  }
+}
+
+function decide(game, p) {
+  const ai = p.ai, now = game.time, rng = game.rng, w = game.world;
   const n = p.trailCells.length;
 
   if (n === 0) {

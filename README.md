@@ -17,6 +17,13 @@ Own **100% of the planet** and you win: a victory wave sweeps round the world, f
 chiptune fanfare plays. (Once a player holds 99.5% the last sliver falls to them automatically — there is
 no "outside" left to close a loop against.) Bots can win too.
 
+## 2D arena
+
+The menu has a **3D worlds / 2D arena** switch. The 2D arena is one flat, round board seen from above,
+with the same rules, bots and multiplayer, plus a wall round the rim: touch it and you are out. It has
+about the same number of cells as a 3D world. In a headset the board is the floor you stand on when
+zoomed in, and a tilted tabletop map in front of you when zoomed out.
+
 ## Worlds
 
 21 worlds, picked from an endlessly swipeable row on the menu: Orb, Pebble, Dice, Peanut, Puppy, Teddy,

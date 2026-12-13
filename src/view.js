@@ -378,7 +378,7 @@ export class View {
     this.up = new THREE.Vector3(0, 1, 0);
     this.planeN = new THREE.Vector3(0, 1, 0);
     this.turntable = false; this.spin = 0.6; this.follow = 0;
-    this._qa = new THREE.Quaternion(); this._qb = new THREE.Quaternion(); this._yAxis = new THREE.Vector3(0, 1, 0);
+    this._qa = new THREE.Quaternion(); this._qb = new THREE.Quaternion(); this._yAxis = new THREE.Vector3(0, 1, 0); this._zAxis = new THREE.Vector3(0, 0, 1); this._qc = new THREE.Quaternion();
     this.scale = 1;
     this.rigN = new THREE.Vector3(); this.rigU = new THREE.Vector3(); this.rigR = new THREE.Vector3();
     this.anchor = new THREE.Vector3();
@@ -457,8 +457,17 @@ export class View {
     }));
     halo.frustumCulled = false;
     this.halo = halo;
-    this.planet.add(halo);
-    this.worldObjects.push(halo);
+    if (world.flat) {
+      // the arena: a glowing wall round the rim and a dark underside instead of an outline glow
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(world.extent + 0.012, 0.022, 10, 160), new THREE.MeshBasicMaterial({ color: theme.rim }));
+      const back = new THREE.Mesh(new THREE.CircleGeometry(world.extent + 0.012, 96), new THREE.MeshBasicMaterial({ color: theme.skyTop, side: THREE.DoubleSide }));
+      back.position.z = -0.012;
+      this.planet.add(rim, back);
+      this.worldObjects.push(rim, back);
+    } else {
+      this.planet.add(halo);
+      this.worldObjects.push(halo);
+    }
 
     this.skyMat.uniforms.uTop.value.copy(theme.skyTop);
     this.skyMat.uniforms.uBot.value.copy(theme.skyBot);
@@ -531,8 +540,9 @@ export class View {
     }
     // "up" for the viewer: the ground's normal when close, the outward direction when
     // looking at the whole world (so the side the player is on faces the viewer)
-    const axis = this.axis.copy(fn).multiplyScalar(1 - e);
-    if (f.lengthSq() > 1e-4) axis.addScaledVector(this._v.copy(f).normalize(), e);
+    const flat = this.world.flat; // the 2D arena always faces the viewer squarely
+    const axis = this.axis.copy(fn).multiplyScalar(flat ? 1 : 1 - e);
+    if (!flat && f.lengthSq() > 1e-4) axis.addScaledVector(this._v.copy(f).normalize(), e);
     if (axis.lengthSq() < 1e-6) axis.copy(fn);
     axis.normalize();
     this.up.addScaledVector(axis, -this.up.dot(axis));
@@ -554,7 +564,9 @@ export class View {
     this.follow += ((this.turntable && !this.inXR ? 0 : 1) - this.follow) * Math.min(1, dt * 4);
     if (this.follow < 0.999) {
       const k = this.follow * this.follow * (3 - 2 * this.follow);
-      q.copy(this._qb.setFromAxisAngle(this._yAxis, this.spin).slerp(q, k));
+      if (flat) this._qb.copy(q).multiply(this._qc.setFromAxisAngle(this._zAxis, this.spin * 0.4)); // spin the board in its own plane
+      else this._qb.setFromAxisAngle(this._yAxis, this.spin);
+      q.copy(this._qb.slerp(q, k));
     }
     this.planet.quaternion.copy(q);
     this.planet.scale.setScalar(s);
@@ -566,7 +578,9 @@ export class View {
     this.anchor.copy(f).multiplyScalar(s).applyQuaternion(q).add(this.planet.position);
     this.planeN.copy(fn).applyQuaternion(q);
     if (!this.inXR) {
-      this.camera.position.set(0, 2.1 - 0.6 * e, 1.3 - 0.9 * e);
+      // 3D worlds: a chase view from behind. 2D arena: look almost straight down, classic top-down.
+      if (flat) this.camera.position.set(0, 6.2 - 4.7 * e, -1.5 + 1.9 * e);
+      else this.camera.position.set(0, 2.1 - 0.6 * e, 1.3 - 0.9 * e);
       this._v.set(0, 1.15 * e, -3.4 * (1 - e) - 1.25 * e);
       this.camera.lookAt(this._v);
       // slide the globe aside while the menu card is up (wide screens only)

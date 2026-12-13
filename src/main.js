@@ -15,7 +15,10 @@ const view = new View($('scene'));
 let world, game, me;
 let myId = HUMAN_ID;      // which seat this browser controls (differs when joining someone's game)
 let role = 'solo';        // 'solo' | 'host' | 'guest'
-let shapeKey = params.get('shape') || store.get('lp.shape', 'orb');
+// the last 3D world chosen, and whether the 2D arena is selected instead
+let last3D = store.get('lp.shape', 'orb');
+if (!SHAPES[last3D] || SHAPES[last3D].flat) last3D = 'orb';
+let shapeKey = params.get('shape') || (store.get('lp.dim', '3d') === '2d' ? 'arena' : last3D);
 if (!SHAPES[shapeKey]) shapeKey = 'orb';
 let playZoom = Number(params.get('zoom') ?? store.get('lp.zoom', 0.3));
 let best = Number(store.get('lp.best', 0));
@@ -23,13 +26,14 @@ let playing = false, startedAt = 0;
 
 function buildWorld(key) {
   shapeKey = key;
-  store.set('lp.shape', key);
+  if (SHAPES[key].flat) store.set('lp.dim', '2d');
+  else { last3D = key; store.set('lp.shape', key); store.set('lp.dim', '3d'); }
   world = new World(key); // its data must already be loaded (see selectShape / loadWorld)
   game = new Game(world);
   me = game.players[myId];
   view.setWorld(world, game);
   if (role === 'host') rehost();
-  markShape(key);
+  syncDim(key);
   if (window.__lp) Object.assign(window.__lp, { game, world });
 }
 
@@ -37,7 +41,7 @@ function buildWorld(key) {
 // The list is laid out several times over and the scroll position is quietly moved
 // back to the middle copy whenever it comes to rest, so it never reaches an end.
 const strip = $('shapes');
-const COPIES = 5, MID = (COPIES - 1) / 2, shapeKeys = Object.keys(SHAPES);
+const COPIES = 5, MID = (COPIES - 1) / 2, shapeKeys = Object.keys(SHAPES).filter((k) => !SHAPES[k].flat);
 let stripDragged = false, stripHeld = false, stripShift = 0, stripIdle = 0;
 for (let copy = 0; copy < COPIES; copy++) {
   for (const k of shapeKeys) {
@@ -88,6 +92,17 @@ function markShape(key, smooth = true) {
   }
   if (best) strip.scrollTo({ left: best.offsetLeft - (strip.clientWidth - best.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
 }
+// 2D / 3D switch: the arena is one flat world, so the world picker is hidden for it
+function syncDim(key) {
+  const flat = !!SHAPES[key].flat, wasHidden = strip.parentElement.hidden;
+  for (const b of $('dim').children) { const on = (b.dataset.d === '2d') === flat; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+  strip.parentElement.hidden = flat;
+  $('arenaNote').hidden = !flat;
+  if (flat) return;
+  if (wasHidden) strip.scrollLeft = setWidth() * MID; // it had no layout while hidden
+  markShape(key, !wasHidden);
+}
+for (const b of $('dim').children) b.onclick = () => selectShape(b.dataset.d === '2d' ? 'arena' : last3D);
 $('shapePrev').hidden = false;
 $('shapePrev').onclick = () => strip.scrollBy({ left: -strip.clientWidth * 0.75, behavior: 'smooth' });
 $('shapeNext').onclick = () => strip.scrollBy({ left: strip.clientWidth * 0.75, behavior: 'smooth' });
@@ -118,14 +133,14 @@ async function selectShape(k) {
   for (const c of chips) c.classList.add('loading');
   try { await loadWorld(k); } catch { return; } finally { for (const c of chips) c.classList.remove('loading'); }
   if (wantShape === k && !playing && role !== 'guest' && world.shapeKey !== k) buildWorld(k);
-  else if (wantShape === k) markShape(world.shapeKey);
+  else if (wantShape === k) syncDim(world.shapeKey);
 }
 
 try { await loadWorld(shapeKey); } catch { shapeKey = 'orb'; }
 buildWorld(shapeKey);
 // start on the middle copy (layout must exist first)
 strip.scrollLeft = setWidth() * MID;
-markShape(shapeKey, false);
+if (!world.flat) markShape(shapeKey, false);
 window.__lp = { game, world, view };
 
 function start() {
@@ -156,7 +171,7 @@ function gameOver(e) {
   if (peak > best) { best = peak; store.set('lp.best', best.toFixed(2)); }
   $('result').hidden = false;
   $('resultTitle').classList.remove('won');
-  $('resultTitle').textContent = e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
+  $('resultTitle').textContent = e.why === 'wall' ? 'You hit the wall!' : e.by === e.id ? 'You crossed your own line!' : e.byName ? `${e.byName} cut your line!` : 'Unravelled!';
   $('statPct').textContent = peak.toFixed(1) + '%';
   $('statKills').textContent = me.kills;
   $('statTime').textContent = Math.round(game.time - startedAt) + 's';
@@ -221,7 +236,7 @@ function mpLive() {
   $('copyLink').hidden = role !== 'host';
   const n = seats.size + 1;
   $('mpCount').textContent = role === 'host' ? (n === 1 ? 'waiting for friends…' : `${n} people connected`) : 'connected';
-  for (const b of $('shapes').children) b.disabled = role === 'guest';
+  for (const b of [...$('shapes').children, ...$('dim').children]) b.disabled = role === 'guest';
 }
 const inviteLink = () => {
   const u = new URL(location.origin + location.pathname);
@@ -304,7 +319,7 @@ function adopt(m) {
   view.setWorld(world, game);
   guestSync = new GuestSync(game, m);
   m.trails.forEach((cells, i) => view.seedTrail(i + 1, cells));
-  markShape(m.shape);
+  syncDim(m.shape);
   Object.assign(window.__lp, { game, world });
   $('banner').hidden = true; party = 0;
   if (joinPending) startedAt = game.time;
@@ -318,7 +333,7 @@ function goSolo(hint = '') {
   for (const seat of seats.values()) game.releaseSeat(seat);
   seats.clear();
   role = 'solo'; guestSync = null; hostSync = null; joinPending = false; adopting = null;
-  for (const b of $('shapes').children) b.disabled = false;
+  for (const b of [...$('shapes').children, ...$('dim').children]) b.disabled = false;
   if (was === 'guest' || myId !== HUMAN_ID) {
     myId = HUMAN_ID; playing = false;
     buildWorld(shapeKey);

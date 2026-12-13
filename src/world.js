@@ -21,6 +21,8 @@ export const SHAPES = {
     name: 'Dice', icon: '🎲', hue: 285,
     r: (x, y, z) => 0.9 / Math.pow(x * x * x * x + y * y * y * y + z * z * z * z, 0.25),
   },
+  // the 2D mode: flat, walled, shown top-down. Not listed among the 3D worlds.
+  arena: { name: 'Arena', icon: '🎯', hue: 226, flat: true },
   peanut: { name: 'Peanut', icon: '🥜', hue: 32 },
   puppy: { name: 'Puppy', icon: '🐶', hue: 25 },
   teddy: { name: 'Teddy', icon: '🧸', hue: 18 },
@@ -43,6 +45,65 @@ export const SHAPES = {
 
 // ---- shared topology ----------------------------------------------------
 const topoCache = new Map();
+
+// Work out who neighbours whom. Handles open meshes too: an edge with a triangle on
+// only one side is a wall (triNbr = -1) and its two cells are listed in topo.border.
+function link(topo) {
+  const V = topo.V, F = topo.F, T = topo.tris;
+  topo.nbr = new Int32Array(V * 6).fill(-1);
+  topo.nbrCount = new Uint8Array(V);
+  const add = (a, b) => {
+    for (let k = 0; k < topo.nbrCount[a]; k++) if (topo.nbr[a * 6 + k] === b) return;
+    topo.nbr[a * 6 + topo.nbrCount[a]++] = b;
+  };
+  // triangle adjacency: triNbr[t*3+k] = triangle across the edge opposite corner k
+  topo.triNbr = new Int32Array(F * 3).fill(-1);
+  topo.vertTri = new Int32Array(V).fill(-1);
+  const edges = new Map();
+  for (let f = 0; f < F; f++) {
+    for (let k = 0; k < 3; k++) {
+      const a = T[f * 3 + ((k + 1) % 3)], b = T[f * 3 + ((k + 2) % 3)];
+      add(a, b); add(b, a);
+      if (topo.vertTri[a] < 0) topo.vertTri[a] = f;
+      const key = a < b ? a * V + b : b * V + a, other = edges.get(key);
+      if (other === undefined) edges.set(key, f * 3 + k);
+      else { topo.triNbr[f * 3 + k] = (other / 3) | 0; topo.triNbr[other] = f; edges.set(key, -1); }
+    }
+  }
+  const border = new Set();
+  for (const slot of edges.values()) {
+    if (slot < 0) continue;
+    const f = (slot / 3) | 0, k = slot % 3;
+    border.add(T[f * 3 + ((k + 1) % 3)]); border.add(T[f * 3 + ((k + 2) % 3)]);
+  }
+  topo.border = Int32Array.from(border);
+}
+
+// The 2D arena: a flat disc cut from a triangular lattice, with about as many cells
+// as the 3D worlds. It lies in the xy-plane facing +z and has a wall round its rim.
+export function arena() {
+  if (topoCache.has('arena')) return topoCache.get('arena');
+  const R = 106.3, H = Math.sqrt(3) / 2, span = Math.ceil(R / H) + 1;
+  const index = new Map(), pos = [], tris = [];
+  const inside = (q, r) => Math.hypot(q + r / 2, r * H) <= R;
+  const vert = (q, r) => {
+    const key = (q + 1000) * 4096 + (r + 1000);
+    let v = index.get(key);
+    if (v === undefined) { v = pos.length / 3; pos.push(q + r / 2, r * H, 0); index.set(key, v); }
+    return v;
+  };
+  for (let r = -span; r <= span; r++) {
+    for (let q = -2 * span; q <= 2 * span; q++) {
+      const a = inside(q, r), b = inside(q + 1, r), c = inside(q, r + 1), d = inside(q + 1, r + 1);
+      if (a && b && c) tris.push(vert(q, r), vert(q + 1, r), vert(q, r + 1));
+      if (b && d && c) tris.push(vert(q + 1, r), vert(q + 1, r + 1), vert(q, r + 1));
+    }
+  }
+  const topo = { V: pos.length / 3, F: tris.length / 3, tris: Uint32Array.from(tris), pos: Float32Array.from(pos) };
+  link(topo);
+  topoCache.set('arena', topo);
+  return topo;
+}
 
 // Geodesic sphere. Vertices of each subdivision level are a prefix of the next,
 // and `levels[i].parents` records which edge each new vertex is the midpoint of
@@ -90,24 +151,7 @@ export function icosphere(detail = 6) {
   const topo = { dirs: new Float32Array(verts), tris: Uint32Array.from(tris), levels };
   const V = (topo.V = verts.length / 3), F = (topo.F = tris.length / 3), T = topo.tris;
 
-  // vertex adjacency (each directed edge appears exactly once on a closed manifold)
-  topo.nbr = new Int32Array(V * 6).fill(-1);
-  topo.nbrCount = new Uint8Array(V);
-  const add = (a, b) => { topo.nbr[a * 6 + topo.nbrCount[a]++] = b; };
-  // triangle adjacency: triNbr[t*3+k] = triangle across the edge opposite corner k
-  topo.triNbr = new Int32Array(F * 3).fill(-1);
-  topo.vertTri = new Int32Array(V).fill(-1);
-  const edges = new Map();
-  for (let f = 0; f < F; f++) {
-    for (let k = 0; k < 3; k++) {
-      const a = T[f * 3 + ((k + 1) % 3)], b = T[f * 3 + ((k + 2) % 3)];
-      add(a, b);
-      if (topo.vertTri[a] < 0) topo.vertTri[a] = f;
-      const key = a < b ? a * V + b : b * V + a, other = edges.get(key);
-      if (other === undefined) edges.set(key, f * 3 + k);
-      else { topo.triNbr[f * 3 + k] = (other / 3) | 0; topo.triNbr[other] = f; }
-    }
-  }
+  link(topo);
   topoCache.set(detail, topo);
   return topo;
 }
@@ -139,12 +183,13 @@ export function encodeBaked(pos) {
   return buf;
 }
 
-export const isLoaded = (key) => !!SHAPES[key] && (!!SHAPES[key].r || positionCache.has(key));
+const builtIn = (key) => !!SHAPES[key].r || !!SHAPES[key].flat;
+export const isLoaded = (key) => !!SHAPES[key] && (builtIn(key) || positionCache.has(key));
 
 // Fetch (once) whatever a world needs. `read(key)` may be swapped out, e.g. for Node tests.
 export async function loadWorld(key, read = fetchBaked) {
   if (!SHAPES[key]) throw new Error(`unknown world "${key}"`);
-  if (!SHAPES[key].r && !positionCache.has(key)) positionCache.set(key, decodeBaked(await read(key)));
+  if (!builtIn(key) && !positionCache.has(key)) positionCache.set(key, decodeBaked(await read(key)));
 }
 
 export class World {
@@ -152,9 +197,12 @@ export class World {
   constructor(shapeKey = 'orb', positions = null) {
     this.shapeKey = SHAPES[shapeKey] ? shapeKey : 'orb';
     this.shape = SHAPES[this.shapeKey];
-    const topo = icosphere(6);
+    this.flat = !!this.shape.flat;
+    const topo = this.flat ? arena() : icosphere(6);
+    if (this.flat) positions = topo.pos;
     const V = (this.V = topo.V), F = (this.F = topo.F), tris = (this.tris = topo.tris);
     this.nbr = topo.nbr; this.nbrCount = topo.nbrCount; this.triNbr = topo.triNbr; this.vertTri = topo.vertTri;
+    this.border = topo.border; // cells along a wall (empty on closed worlds)
 
     const p = (this.pos = new Float32Array(V * 3));
     if (positions) p.set(positions);
@@ -234,6 +282,11 @@ export class World {
     const N = this.nbr;
     for (let k = 0; k < 6; k++) if (N[a * 6 + k] === b) return true;
     return false;
+  }
+
+  // is this point at (or beyond) the arena wall? Always false on closed worlds.
+  nearWall(x, y, z, cells = 2.2) {
+    return this.flat && Math.hypot(x, y, z) > this.extent - this.cellLen * cells;
   }
 
   // straight-line distance from a point to a cell
@@ -333,6 +386,7 @@ export class World {
       dist -= tHit;
       // unfold over the shared edge: keep the along-edge part, swing the across-edge part
       const nt = TN[t * 3 + exit];
+      if (nt < 0) { o.wall = true; break; } // ran into the arena wall
       const pa = T[t * 3 + ((exit + 1) % 3)] * 3, pb = T[t * 3 + ((exit + 2) % 3)] * 3;
       let ex = P[pb] - P[pa], ey = P[pb + 1] - P[pa + 1], ez = P[pb + 2] - P[pa + 2];
       k = Math.hypot(ex, ey, ez) || 1; ex /= k; ey /= k; ez /= k;
